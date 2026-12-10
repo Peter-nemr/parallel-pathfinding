@@ -1,0 +1,65 @@
+# Parallel Pathfinding on a Grid (Java)
+
+CS471 Parallel Processing project: shortest paths (BFS) on a 2D grid with obstacles,
+then many independent path requests solved in parallel with `ExecutorService` + `Callable<Path>` + `Future`.
+
+## Structure
+| Package | Responsibility |
+|---|---|
+| `model` | `Cell`, `Grid`, `Path`, `PathRequest` (data only) |
+| `algorithm` | `PathFinder` interface, `BFSPathFinder` |
+| `engine` | `RequestProcessor`, `SequentialEngine`, `ParallelPathfindingEngine` |
+| `experiment` | `GridGenerator`, `RequestGenerator`, `PathfindingExperiment` (benchmark) |
+| `util` | `PathValidator` |
+| `gui` | `PathfindingGui` (bonus Swing visualizer) |
+
+## Run (Maven, Java 17+)
+```
+mvn test                              # unit tests
+mvn compile exec:java                 # full benchmark -> data/results.csv
+mvn compile exec:java -Dexec.args=demo
+mvn compile exec:java -Dexec.args=gui
+```
+
+## Run (plain javac)
+```
+javac -d out $(find src/main -name "*.java")      # Linux/Mac
+java -cp out pathfinding.Main                     # benchmark
+java -cp out pathfinding.Main demo
+java -cp out pathfinding.Main gui
+```
+On Windows PowerShell:
+```
+javac -d out (Get-ChildItem -Recurse src/main -Filter *.java).FullName
+```
+
+## Design notes
+- `Grid` is read-only after construction, and `BFSPathFinder` keeps all its state in local variables,
+  so independent requests can run on different threads with no locks.
+- Results are collected in request order via the `Future` list, so parallel output equals sequential output.
+- Benchmark: 2 warm-up runs, then averaged timed runs; reports speedup and throughput (requests/s);
+  every parallel result is compared with the sequential one and validated by `PathValidator`.
+
+## Advanced pathfinding features
+
+Run the interactive visualizer with program argument `gui` (or `mvn exec:java -Dexec.args="gui"`).
+
+- **BFS** minimizes the number of moves and is intended for unweighted maps.
+- **Dijkstra** minimizes accumulated cell cost (the only algorithm that uses cell costs).
+- **Terrain weights:** Alt-click a walkable cell to toggle mud (entry cost 5) and normal terrain (cost 1).
+- **Movement:** choose four-directional or eight-directional movement. Diagonal movement costs sqrt(2) times the destination terrain weight. Diagonal corner-cutting is prevented.
+- **Editing:** click toggles a wall; Shift-click moves START; Ctrl-click moves GOAL. Use Random walls, Random mud and Clear map controls.
+
+The 3-argument `PathRequest` constructor remains supported and defaults to four-directional movement for compatibility with existing callers.
+
+
+## Numeric cell costs (only Dijkstra uses them)
+
+Every cell has an integer entry cost from **1 to 9**. The numbers are **hidden by default**; press the **Show costs** button (it turns into **Hide costs**) to draw the number and an orange tint on every cell. Use **Random cell costs (1-9)** to generate a new cost map, or **Alt + click** a cell to re-roll just that cell. A normal click toggles a wall; Shift + click selects the start; Ctrl + click selects the goal.
+
+| Algorithm | Uses cell costs? | Minimizes |
+|---|---|---|
+| BFS | No | number of steps |
+| **Dijkstra** | **Yes** | accumulated cost: destination cell cost x step distance (1 straight, sqrt(2) diagonal) |
+
+For BFS the status bar also shows "cell costs on this route", i.e. what its route would cost Dijkstra, so the difference is easy to compare.
