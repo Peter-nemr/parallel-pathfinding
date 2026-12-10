@@ -18,6 +18,15 @@ public class Grid {
         terrainCost = new double[rows][cols];
         for (int r=0;r<rows;r++) java.util.Arrays.fill(terrainCost[r], 1.0);
     }
+    /** Independent deep copy (walls and cell costs), so a snapshot can be read from other threads. */
+    public Grid copy(){
+        Grid g=new Grid(rows,cols);
+        for(int r=0;r<rows;r++){
+            System.arraycopy(blocked[r],0,g.blocked[r],0,cols);
+            System.arraycopy(terrainCost[r],0,g.terrainCost[r],0,cols);
+        }
+        return g;
+    }
     public int getRows(){ return rows; }
     public int getCols(){ return cols; }
     public boolean inBounds(int r,int c){ return r>=0 && r<rows && c>=0 && c<cols; }

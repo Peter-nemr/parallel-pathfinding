@@ -11,7 +11,9 @@ then many independent path requests solved in parallel with `ExecutorService` + 
 | `engine` | `RequestProcessor`, `SequentialEngine`, `ParallelPathfindingEngine` |
 | `experiment` | `GridGenerator`, `RequestGenerator`, `PathfindingExperiment` (benchmark) |
 | `util` | `PathValidator` |
-| `gui` | `PathfindingGui` (bonus Swing visualizer) |
+| `gui` | `PathfindingGui` (bonus Swing visualizer, includes a Benchmark dialog) |
+
+> Benchmark: `mvn compile exec:java` now compares BFS and Dijkstra on a weighted grid (writes data/results.csv with an algorithm column). The included results.csv was measured on a 1-core machine.
 
 ## Run (Maven, Java 17+)
 ```
@@ -63,3 +65,12 @@ Every cell has an integer entry cost from **1 to 9**. The numbers are **hidden b
 | **Dijkstra** | **Yes** | accumulated cost: destination cell cost x step distance (1 straight, sqrt(2) diagonal) |
 
 For BFS the status bar also shows "cell costs on this route", i.e. what its route would cost Dijkstra, so the difference is easy to compare.
+
+## Benchmark inside the GUI
+
+Press the **Benchmark** button in the toolbar. In the dialog choose the algorithm (BFS, Dijkstra or Both), the number of random requests and the number of timed runs, then press **Run benchmark**.
+
+- It runs on a snapshot of the current map (walls, cell costs and the selected movement rule), so you can keep editing the map while it runs.
+- Each row is shown as soon as it finishes: sequential time, parallel time, speedup, throughput and whether the parallel result matched the sequential one and passed `PathValidator`.
+- Thread counts tested: 1, 2, 4, 8 and the number of CPU cores. Closing the dialog cancels a running benchmark.
+- The work runs in a `SwingWorker`, so the window stays responsive. The logic is in `experiment/BenchmarkRunner`.

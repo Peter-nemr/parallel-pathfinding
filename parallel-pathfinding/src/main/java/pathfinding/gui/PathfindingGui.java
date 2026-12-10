@@ -7,7 +7,12 @@ import pathfinding.model.*;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Random;
+import java.util.TreeSet;
+import javax.swing.table.DefaultTableModel;
+import pathfinding.experiment.BenchmarkRunner;
 
 /**
  * Interactive visualizer for BFS and Dijkstra. Every cell has a hidden cost (1-9) that can be
@@ -24,6 +29,7 @@ public class PathfindingGui extends JPanel {
     private Path path = Path.empty();
     private String algorithm = "Dijkstra";
     private MovementRule movementRule = MovementRule.FOUR_DIRECTIONS;
+    private SwingWorker<?, ?> activeBenchmark; // running benchmark, if any
     private boolean showCosts = false; // toggled by the "Show costs" button
 
     public PathfindingGui(int rows, int cols) {
@@ -176,6 +182,9 @@ public class PathfindingGui extends JPanel {
                 panel.randomizeCellCosts();
                 panel.recompute();
             });
+            JButton benchmark = new JButton("Benchmark");
+            benchmark.setToolTipText("Compare sequential vs parallel solving on the current map");
+            benchmark.addActionListener(e -> panel.openBenchmarkDialog(SwingUtilities.getWindowAncestor(panel)));
             algorithms.addActionListener(e -> {
                 panel.algorithm = (String) algorithms.getSelectedItem();
                 panel.recompute();
@@ -188,7 +197,7 @@ public class PathfindingGui extends JPanel {
             JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT));
             controls.add(new JLabel("Algorithm:")); controls.add(algorithms);
             controls.add(new JLabel("Movement:")); controls.add(movement);
-            controls.add(showCosts); controls.add(randomWalls); controls.add(randomCosts); controls.add(clear);
+            controls.add(showCosts); controls.add(randomWalls); controls.add(randomCosts); controls.add(clear); controls.add(benchmark);
 
             JPanel bottom = new JPanel(new BorderLayout());
             bottom.add(panel.status, BorderLayout.CENTER);
@@ -202,6 +211,99 @@ public class PathfindingGui extends JPanel {
             frame.add(south, BorderLayout.SOUTH);
             frame.pack(); frame.setLocationRelativeTo(null); frame.setVisible(true);
         });
+    }
+
+
+    /** Modeless dialog that benchmarks sequential vs parallel solving on a snapshot of the current map. */
+    private void openBenchmarkDialog(Window owner) {
+        JDialog dialog = new JDialog(owner, "Benchmark: sequential vs parallel", Dialog.ModalityType.MODELESS);
+        JComboBox<String> algoBox = new JComboBox<>(new String[]{"BFS", "Dijkstra", "Both"});
+        algoBox.setSelectedItem(algorithm);
+        JComboBox<Integer> requestsBox = new JComboBox<>(new Integer[]{100, 500, 1000, 5000});
+        requestsBox.setSelectedItem(1000);
+        JSpinner runsSpinner = new JSpinner(new SpinnerNumberModel(3, 1, 20, 1));
+        JButton run = new JButton("Run benchmark");
+        JLabel info = new JLabel(" ");
+
+        DefaultTableModel model = new DefaultTableModel(
+                new String[]{"Algorithm", "Requests", "Threads", "Seq (ms)", "Par (ms)",
+                        "Speedup", "Throughput (req/s)", "Verified"}, 0) {
+            @Override public boolean isCellEditable(int row, int column) { return false; }
+        };
+        JTable table = new JTable(model);
+        table.setFillsViewportHeight(true);
+
+        run.addActionListener(e -> {
+            Grid snapshot = grid.copy();               // later edits in the main window don't disturb the run
+            MovementRule rule = movementRule;
+            if (snapshot.walkableCount() == 0) {
+                info.setText("  The map has no walkable cells.");
+                return;
+            }
+            Map<String, PathFinder> algos = new LinkedHashMap<>();
+            String choice = (String) algoBox.getSelectedItem();
+            if (!"Dijkstra".equals(choice)) algos.put("BFS", new BFSPathFinder());
+            if (!"BFS".equals(choice)) algos.put("Dijkstra", new DijkstraPathFinder());
+            int requests = (Integer) requestsBox.getSelectedItem();
+            int runs = (Integer) runsSpinner.getValue();
+            TreeSet<Integer> threadSet = new TreeSet<>(java.util.List.of(1, 2, 4, 8));
+            threadSet.add(Runtime.getRuntime().availableProcessors());
+            int[] threads = threadSet.stream().mapToInt(Integer::intValue).toArray();
+
+            model.setRowCount(0);
+            run.setEnabled(false);
+            info.setText(String.format("  Running... %d requests on %dx%d map, %s, %d CPU cores",
+                    requests, rows, cols, rule, Runtime.getRuntime().availableProcessors()));
+
+            SwingWorker<Void, BenchmarkRunner.Row> worker = new SwingWorker<>() {
+                @Override protected Void doInBackground() {
+                    BenchmarkRunner.run(snapshot, rule, algos, requests, threads, runs, 42L,
+                            this::isCancelled, this::publish);
+                    return null;
+                }
+                @Override protected void process(java.util.List<BenchmarkRunner.Row> chunk) {
+                    for (BenchmarkRunner.Row r : chunk) {
+                        model.addRow(new Object[]{r.algorithm(), r.requests(), r.threads(),
+                                String.format("%.2f", r.seqMs()), String.format("%.2f", r.parMs()),
+                                String.format("%.2fx", r.speedup()), String.format("%.1f", r.throughput()),
+                                r.verified() ? "yes" : "NO"});
+                    }
+                }
+                @Override protected void done() {
+                    run.setEnabled(true);
+                    activeBenchmark = null;
+                    if (isCancelled()) { info.setText("  Cancelled."); return; }
+                    try {
+                        get();
+                        info.setText(String.format("  Done. %d CPU cores; speedup = sequential time / parallel time.",
+                                Runtime.getRuntime().availableProcessors()));
+                    } catch (Exception ex) {
+                        info.setText("  Benchmark failed: " + ex.getMessage());
+                    }
+                }
+            };
+            activeBenchmark = worker;
+            worker.execute();
+        });
+
+        dialog.addWindowListener(new WindowAdapter() {
+            @Override public void windowClosing(WindowEvent e) {
+                if (activeBenchmark != null) activeBenchmark.cancel(true);
+            }
+        });
+
+        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        top.add(new JLabel("Algorithm:")); top.add(algoBox);
+        top.add(new JLabel("Requests:")); top.add(requestsBox);
+        top.add(new JLabel("Timed runs:")); top.add(runsSpinner);
+        top.add(run);
+        dialog.setLayout(new BorderLayout());
+        dialog.add(top, BorderLayout.NORTH);
+        dialog.add(new JScrollPane(table), BorderLayout.CENTER);
+        dialog.add(info, BorderLayout.SOUTH);
+        dialog.setSize(760, 380);
+        dialog.setLocationRelativeTo(owner);
+        dialog.setVisible(true);
     }
 
     private void keepEndpointsOpen() {

@@ -1,4 +1,4 @@
- package pathfinding;
+package pathfinding;
 
 import pathfinding.algorithm.BFSPathFinder;
 import pathfinding.experiment.PathfindingExperiment;

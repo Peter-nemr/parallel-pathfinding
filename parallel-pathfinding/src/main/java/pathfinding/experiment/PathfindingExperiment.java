@@ -1,6 +1,7 @@
 package pathfinding.experiment;
 
 import pathfinding.algorithm.BFSPathFinder;
+import pathfinding.algorithm.DijkstraPathFinder;
 import pathfinding.algorithm.PathFinder;
 import pathfinding.engine.ParallelPathfindingEngine;
 import pathfinding.engine.RequestProcessor;
@@ -13,18 +14,20 @@ import pathfinding.util.PathValidator;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.PrintWriter;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 
 /**
- * Runs the benchmark: for each batch size and each thread count it measures
- * sequential vs parallel time (after warm-up, averaged over several runs),
- * checks that both give identical valid paths, then prints a table and saves a CSV.
+ * Runs the benchmark for BFS and Dijkstra: for each algorithm, batch size and thread count it
+ * measures sequential vs parallel time (after warm-up, averaged over several runs), checks that
+ * both give identical valid paths, then prints a table and saves one CSV. It also compares the
+ * quality of the routes the two algorithms find (steps vs accumulated cell cost).
  */
 public class PathfindingExperiment {
     private static final int WARMUP_RUNS = 2;
-
-    private final PathFinder finder = new BFSPathFinder();
+    private static final int MAX_CELL_COST = 9;
 
     /** Default experiment used by Main. */
     public void runDefault() {
@@ -39,15 +42,29 @@ public class PathfindingExperiment {
 
     public void run(int rows, int cols, double density, long seed,
                     int[] requestCounts, int[] threadCounts, int runs, String csvFile) {
-        Grid grid = GridGenerator.random(rows, cols, density, seed);
-        System.out.printf("Grid %dx%d, wall density %.0f%%, %d CPU cores, %d timed runs%n%n",
-                rows, cols, density * 100, Runtime.getRuntime().availableProcessors(), runs);
+        Grid grid = GridGenerator.randomWeighted(rows, cols, density, MAX_CELL_COST, seed);
+        System.out.printf("Grid %dx%d, wall density %.0f%%, cell costs 1-%d, %d CPU cores, %d timed runs%n",
+                rows, cols, density * 100, MAX_CELL_COST, Runtime.getRuntime().availableProcessors(), runs);
+
+        Map<String, PathFinder> algorithms = new LinkedHashMap<>();
+        algorithms.put("BFS", new BFSPathFinder());
+        algorithms.put("Dijkstra", new DijkstraPathFinder());
+
+        StringBuilder csv = new StringBuilder(
+                "algorithm,requests,threads,seq_ms,par_ms,speedup,throughput_req_per_s,verified\n");
+        for (Map.Entry<String, PathFinder> entry : algorithms.entrySet()) {
+            runOne(entry.getKey(), entry.getValue(), grid, seed, requestCounts, threadCounts, runs, csv);
+        }
+        compareQuality(grid, seed, requestCounts[requestCounts.length - 1], algorithms);
+        writeCsv(csvFile, csv.toString());
+    }
+
+    private void runOne(String name, PathFinder finder, Grid grid, long seed,
+                        int[] requestCounts, int[] threadCounts, int runs, StringBuilder csv) {
+        System.out.printf("%n== %s ==%n", name);
         System.out.printf("%-9s %-8s %-11s %-11s %-9s %-14s %-9s%n",
                 "requests", "threads", "seq (ms)", "par (ms)", "speedup", "throughput/s", "verified");
-
-        StringBuilder csv = new StringBuilder("requests,threads,seq_ms,par_ms,speedup,throughput_req_per_s,verified\n");
         RequestProcessor sequential = new SequentialEngine(finder);
-
         for (int count : requestCounts) {
             List<PathRequest> requests = RequestGenerator.random(grid, count, seed + count);
             double seqMs = averageMs(sequential, requests, runs);
@@ -62,12 +79,30 @@ public class PathfindingExperiment {
 
                     System.out.printf("%-9d %-8d %-11.2f %-11.2f %-9.2f %-14.1f %-9s%n",
                             count, threads, seqMs, parMs, speedup, throughput, verified);
-                    csv.append(String.format("%d,%d,%.3f,%.3f,%.3f,%.1f,%s%n",
-                            count, threads, seqMs, parMs, speedup, throughput, verified));
+                    csv.append(String.format(java.util.Locale.ROOT, "%s,%d,%d,%.3f,%.3f,%.3f,%.1f,%s%n",
+                            name, count, threads, seqMs, parMs, speedup, throughput, verified));
                 }
             }
         }
-        writeCsv(csvFile, csv.toString());
+    }
+
+    /** Same requests, both algorithms: average number of steps and average accumulated cell cost. */
+    private void compareQuality(Grid grid, long seed, int count, Map<String, PathFinder> algorithms) {
+        List<PathRequest> requests = RequestGenerator.random(grid, count, seed + count);
+        System.out.printf("%n== Route quality on %d requests ==%n", count);
+        System.out.printf("%-10s %-8s %-12s %-14s%n", "algorithm", "found", "avg steps", "avg cell cost");
+        for (Map.Entry<String, PathFinder> entry : algorithms.entrySet()) {
+            int found = 0;
+            double steps = 0, cost = 0;
+            for (Path path : new SequentialEngine(entry.getValue()).processAll(requests)) {
+                if (!path.exists()) continue;
+                found++;
+                steps += path.length() - 1;
+                cost += grid.weightedCostOf(path.getCells());
+            }
+            System.out.printf("%-10s %-8d %-12.2f %-14.2f%n", entry.getKey(), found,
+                    found == 0 ? 0 : steps / found, found == 0 ? 0 : cost / found);
+        }
     }
 
     /** Warm up the JIT, then return the average time of several timed runs in milliseconds. */
