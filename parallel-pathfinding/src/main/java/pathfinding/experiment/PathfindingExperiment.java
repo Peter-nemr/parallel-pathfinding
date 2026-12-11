@@ -34,7 +34,7 @@ public class PathfindingExperiment {
         TreeSet<Integer> threadCounts = new TreeSet<>(List.of(1, 2, 4, 8));
         threadCounts.add(Runtime.getRuntime().availableProcessors());
         run(500, 500, 0.25, 42L,
-                new int[]{10, 50, 100, 500},
+                new int[]{10, 50, 100, 200},
                 threadCounts.stream().mapToInt(Integer::intValue).toArray(),
                 5,
                 "data/results.csv");

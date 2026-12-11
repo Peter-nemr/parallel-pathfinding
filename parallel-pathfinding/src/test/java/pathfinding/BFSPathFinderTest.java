@@ -74,4 +74,25 @@ class BFSPathFinderTest {
         Grid grid = new Grid(3, 3);
         assertFalse(finder.findPath(new PathRequest(grid, new Cell(0, 0), new Cell(5, 5))).exists());
     }
+
+    @Test
+    void eightDirectionPathUsesDiagonalsAndIsValid() {
+        Grid grid = new Grid(4, 4);
+        PathRequest request = new PathRequest(grid, new Cell(0, 0), new Cell(3, 3), pathfinding.model.MovementRule.EIGHT_DIRECTIONS);
+        Path path = finder.findPath(request);
+        assertEquals(4, path.length());           // 3 diagonal steps
+        assertTrue(PathValidator.isValid(request, path));
+    }
+
+    @Test
+    void reconstructedPathStartsAtStartEndsAtGoalWithoutRepeats() {
+        Grid grid = new Grid(6, 6);
+        grid.setBlocked(2, 2, true); grid.setBlocked(3, 2, true); grid.setBlocked(2, 3, true);
+        PathRequest request = new PathRequest(grid, new Cell(0, 0), new Cell(5, 5));
+        Path path = finder.findPath(request);
+        assertEquals(new Cell(0, 0), path.getCells().get(0));
+        assertEquals(new Cell(5, 5), path.getCells().get(path.length() - 1));
+        assertEquals(path.length(), path.getCells().stream().distinct().count());
+        assertTrue(PathValidator.isValid(request, path));
+    }
 }

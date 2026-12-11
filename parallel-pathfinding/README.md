@@ -7,13 +7,15 @@ then many independent path requests solved in parallel with `ExecutorService` + 
 | Package | Responsibility |
 |---|---|
 | `model` | `Cell`, `Grid`, `Path`, `PathRequest` (data only) |
-| `algorithm` | `PathFinder` interface, `BFSPathFinder` |
+| `algorithm` | `PathFinder` interface, `BFSPathFinder`, `DijkstraPathFinder`, `PathFinders` (picks BFS or Dijkstra for a grid) |
 | `engine` | `RequestProcessor`, `SequentialEngine`, `ParallelPathfindingEngine` |
 | `experiment` | `GridGenerator`, `RequestGenerator`, `PathfindingExperiment` (benchmark) |
-| `util` | `PathValidator` |
+| `util` | `GridValidator` (grid/obstacle/endpoint checks), `PathValidator` (path legality) |
 | `gui` | `PathfindingGui` (bonus Swing visualizer, includes a Benchmark dialog) |
 
 > Benchmark: `mvn compile exec:java` now compares BFS and Dijkstra on a weighted grid (writes data/results.csv with an algorithm column). The included results.csv was measured on a 1-core machine.
+
+Full write-up (algorithms, parallel design, benchmark results): [docs/REPORT.md](docs/REPORT.md)
 
 ## Run (Maven, Java 17+)
 ```
@@ -36,8 +38,8 @@ javac -d out (Get-ChildItem -Recurse src/main -Filter *.java).FullName
 ```
 
 ## Design notes
-- `Grid` is read-only after construction, and `BFSPathFinder` keeps all its state in local variables,
-  so independent requests can run on different threads with no locks.
+- Each batch runs on a private `Grid.copy()` snapshot, and the finders keep all their state in local variables,
+  so independent requests can run on different threads with no locks. The pool is sized to the CPU core count (work is CPU-bound).
 - Results are collected in request order via the `Future` list, so parallel output equals sequential output.
 - Benchmark: 2 warm-up runs, then averaged timed runs; reports speedup and throughput (requests/s);
   every parallel result is compared with the sequential one and validated by `PathValidator`.

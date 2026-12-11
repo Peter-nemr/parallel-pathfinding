@@ -42,6 +42,11 @@ public class Grid {
     }
     public double getTerrainCost(int r,int c){ checkBounds(r,c); return terrainCost[r][c]; }
     public boolean isWeighted(int r,int c){ return terrainCost[r][c] > 1.0; }
+    /** True if at least one cell costs more than 1 (BFS is then not optimal; use Dijkstra). */
+    public boolean hasWeights(){
+        for(int r=0;r<rows;r++) for(int c=0;c<cols;c++) if(terrainCost[r][c]>1.0) return true;
+        return false;
+    }
     public void clear(){ for(int r=0;r<rows;r++){ java.util.Arrays.fill(blocked[r],false); java.util.Arrays.fill(terrainCost[r],1.0); } }
     public int walkableCount(){ int n=0; for(int r=0;r<rows;r++) for(int c=0;c<cols;c++) if(!blocked[r][c]) n++; return n; }
     public List<Cell> neighbors(Cell cell){ return neighbors(cell,MovementRule.FOUR_DIRECTIONS); }
